@@ -13,18 +13,21 @@ def port_check(port):
 
 
 def host_check(host):
-    host_no_port = ":".join(host.rsplit(":"))
-    parsed_url = urlparse(host_no_port)
-
-    return host and parsed_url.scheme and parsed_url.netloc
+    if not host:
+        return False
+    parsed_url = urlparse(host)
+    return parsed_url.scheme in ("http", "https") and bool(parsed_url.netloc)
 
 
 def setup_provider(host, port, user, password):
     dialog = xbmcgui.Dialog()
 
     host = dialog.input(
-        "Enter Xtream host", defaultt=host or "http://", type=xbmcgui.INPUT_ALPHANUM
+        "Enter Xtream host", defaultt=host or "", type=xbmcgui.INPUT_ALPHANUM
     )
+    host = (host or "").strip()
+    if host:
+        host = host.rstrip("/")
     set_setting("xtream_host", host)
 
     port = dialog.input(
@@ -45,38 +48,66 @@ def setup_provider(host, port, user, password):
     )
     set_setting("password", password)
 
-    if not host or not port or not user or not password:
+    host_valid = host_check(host)
+    port_valid = port_check(port)
+    username_provided = bool(user)
+    password_provided = bool(password)
+    log(
+        "[setup_provider] input status: "
+        f"host_valid={host_valid}, port_valid={port_valid}, "
+        f"username_provided={username_provided}, "
+        f"password_provided={password_provided}"
+    )
+
+    if (
+        not host_valid
+        or not port_valid
+        or not username_provided
+        or not password_provided
+    ):
+        set_setting("xtream_host", "")
+        set_setting("xtream_port", "")
+        set_setting("username", "")
+        set_setting("password", "")
         return False
 
     # Test the IPTV provider
     provider_info = test_provider()
 
-    if not provider_info or not provider_info.get("user_info", None):
+    if (
+        not provider_info
+        or provider_info.get("status") == "error"
+        or not provider_info.get("user_info", None)
+    ):
+        set_setting("xtream_host", "")
+        set_setting("xtream_port", "")
+        set_setting("username", "")
+        set_setting("password", "")
         return False
 
     return True
 
 
-def first_setup(first_try=True, force_sync=False):
+def first_setup(first_try=True, force_sync=False, include_categories=True):
     """
     Collect any missing provider, PVR instance, or category settings, then sync the PVR.
     """
     # Only get values that are already in the user's addon data
-    host = get_setting("xtream_host", window=False) or "http://"
-    port = get_setting("xtream_port", window=False) or None
-    user = get_setting("username", window=False) or None
-    password = get_setting("password", window=False) or None
-    pvr_instance_id = get_setting("pvr_instance_id", window=False) or None
-    needs_provider = not (host and host != "http://" and port and user and password)
+    host = get_setting("xtream_host", prefer="addon") or None
+    port = get_setting("xtream_port", prefer="addon") or None
+    user = get_setting("username", prefer="addon") or None
+    password = get_setting("password", prefer="addon") or None
+    pvr_instance_id = get_setting("pvr_instance_id", prefer="addon") or None
+    needs_provider = not (host and port and user and password)
     needs_pvr_instance = not pvr_instance_id
-    needs_categories = not (
-        get_setting("user_categories_ids", window=False) or ""
+    needs_categories = include_categories and not (
+        get_setting("user_categories_ids", prefer="addon") or ""
     ).strip()
 
     if not (needs_provider or needs_pvr_instance or needs_categories or force_sync):
         return True
 
-    log("[first_setup] starting first-time setup...")
+    log("Starting first-time setup...")
     if first_try:
         xbmcgui.Dialog().ok(
             "First-time Setup",
@@ -92,7 +123,7 @@ def first_setup(first_try=True, force_sync=False):
             provider_updated = True
         else:
             result_msg = (
-                "Invalid Xtream info - needs a valid host, port, username and password"
+                "Invalid Xtream info - needs host, port, username and password"
             )
             result = False
 
@@ -132,11 +163,15 @@ def first_setup(first_try=True, force_sync=False):
             result = False
 
     if not result:
-        log(f"[first_setup] first-time setup failed! {result_msg}", xbmc.LOGERROR)
+        log(f"First-time setup failed! {result_msg}", xbmc.LOGERROR)
         if xbmcgui.Dialog().yesno(
             "First-time Setup failed!", result_msg + "\n\nDo you want to try again?"
         ):
-            return first_setup(first_try=False, force_sync=True)
+            return first_setup(
+                first_try=False,
+                force_sync=True,
+                include_categories=include_categories,
+            )
 
         return False
 

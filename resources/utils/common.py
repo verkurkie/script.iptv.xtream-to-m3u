@@ -1,15 +1,23 @@
 import os
 import re
+import inspect
 import xbmc
 import xbmcgui
 import xbmcaddon
 import xbmcvfs
 import urllib.request
+import urllib.error
 from contextlib import contextmanager
 import threading
 import sqlite3
+from urllib.parse import urlparse
 
 ADDON = xbmcaddon.Addon()
+
+class ProviderRequestError(Exception):
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def db_exec(db_name=None, query="", params=None):
@@ -22,7 +30,7 @@ def db_exec(db_name=None, query="", params=None):
     # Safety check: Match '?' placeholders with param count
     placeholder_count = query.count("?")
     if placeholder_count != len(params):
-        log(f"[db_exec] Parameter mismatch: Query has {placeholder_count} placeholders but {len(params)} params were provided.", xbmc.LOGERROR)
+        log(f"Parameter mismatch: Query has {placeholder_count} placeholders but {len(params)} params were provided.", xbmc.LOGERROR)
         return None
 
     db_dir = xbmcvfs.translatePath("special://profile/Database/")
@@ -35,11 +43,11 @@ def db_exec(db_name=None, query="", params=None):
         files = [f for f in os.listdir(db_dir) if pattern.match(f)]
         files.sort() # Alphabetical sort: TV45.db, TV46.db...
     except Exception as e:
-        log(f"[db_exec] Error listing directory {db_dir}: {str(e)}", xbmc.LOGERROR)
+        log(f"Error listing directory {db_dir}: {str(e)}", xbmc.LOGERROR)
         return None
 
     if not files:
-        log(f"[db_exec] No database file found for name [{db_name}]", xbmc.LOGERROR)
+        log(f"No database file found for name [{db_name}]", xbmc.LOGERROR)
         return None
 
     path = os.path.join(db_dir, files[-1])
@@ -55,35 +63,44 @@ def db_exec(db_name=None, query="", params=None):
 
             # If it's a SELECT query, return the results
             if query.strip().upper().startswith("SELECT"):
-                log("[db_exec] Fetching data from DB...")
+                log("Fetching data from DB...")
                 rows = cursor.fetchall()
                 if rows:
                     return [dict(row) for row in rows]
                 else:
-                    log("[db_exec] No data to return for SELECT...")
+                    log("No data to return for SELECT...")
                     return []
             
             # For DELETE/UPDATE/INSERT, commit is handled by the 'with' block
             conn.commit()
-            log(f"[db_exec] Query executed. Affected rows: {cursor.rowcount}")
+            log(f"Query executed. Affected rows: {cursor.rowcount}")
             return cursor.rowcount
 
     except Exception as e:
-        log(f"[db_exec] Error executing query on {path}: {str(e)}", xbmc.LOGERROR)
+        log(f"Error executing query on {path}: {str(e)}", xbmc.LOGERROR)
         return None
 
 
 def log(message, level=xbmc.LOGINFO):
-    # Look for presence of password in the message
-    password = get_setting("password")
-    if password in message:
-        message = message.replace(password, "********")
-
-    # Also do a generic check for 'password=' in string - replace any word that follows the '=' with '********'
+    # Mask both Kodi's current setting and any newer session-cached value.
+    # Generic check for 'password=' and 'password:' in string - replace any word that follows the '=' with '********'
     if "password=" in message:
         message = re.sub(r"password=\w+", "password=********", message)
+    if "password:" in message:
+        message = re.sub(r"password:\w+", "password:********", message)
 
-    xbmc.log(f"[script.iptv.xtream-to-m3u] {message}", level)
+    frame = inspect.currentframe()
+    caller = frame.f_back if frame else None
+    try:
+        filename = caller.f_code.co_filename if caller else ""
+        module = os.path.splitext(os.path.basename(filename))[0] or "unknown"
+        function = caller.f_code.co_name if caller else "unknown"
+        source = f"{module}.{function}"
+        line_no = caller.f_lineno if caller else "unknown"
+    finally:
+        del caller, frame
+
+    xbmc.log(f"[script.iptv.xtream-to-m3u] [{source}:{line_no}] {message}", level)
 
 
 @contextmanager
@@ -97,35 +114,174 @@ def busy_dialog(caller=None, active=True):
     else:
         yield
 
-def get_setting(key, window=True):
+def get_setting(key, prefer="session"):
     """
-    Returns the value of a setting in the following priority order:
-    - from the ADDON WINDOW (session memory) - this is populated by python code and does not contain "fresh" UI values
-    - from the ADDON (disk) - does not contain "fresh" UI values
-    """
-    if window:
-        WINDOW = xbmcgui.Window(10000)
-        session_value = WINDOW.getProperty(f"script.iptv.xtream-to-m3u.{key}")
-    else:
-        session_value = None
-    disk_value = ADDON.getSetting(key)
+    Returns the cached session value when preferred, otherwise Kodi's setting.
 
-    if session_value and session_value != disk_value:
-        return session_value
+    Kodi may not write settings edited in its settings dialog to disk until the
+    dialog is confirmed, so values written to the Home window must remain
+    available to scripts during that session.
+    """
+    if prefer not in ("session", "addon"):
+        raise ValueError("prefer must be 'session' or 'addon'")
+
+    WINDOW = xbmcgui.Window(10000)
+    session_value = WINDOW.getProperty(f"script.iptv.xtream-to-m3u.{key}") or None
+    addon_value = ADDON.getSetting(key) or None
+
+    if prefer == "session":
+        preferred_value, fallback_value = session_value, addon_value
+        value = preferred_value or fallback_value
     else:
-        return disk_value
+        value = addon_value
+
+    return value
 
 
 def set_setting(key, value, addon=True):
     WINDOW = xbmcgui.Window(10000)
     WINDOW.setProperty(f"script.iptv.xtream-to-m3u.{key}", value)
     if addon:
-        ADDON.setSetting(id=key, value=str(value))
+        string_value = str(value)
+        ADDON.setSetting(id=key, value=string_value)
 
 
-def make_request(api_action=None, timeout=10):
+def _gui_probe_sensitive_values(dialog, focus_id, home_window):
+    sensitive_values = []
+    setting_offsets = {
+        "xtream_host": -5,
+        "username": -3,
+        "password": -2,
+    }
+
+    for key, offset in setting_offsets.items():
+        addon_value = ADDON.getSetting(key) or ""
+        session_value = (
+            home_window.getProperty(f"script.iptv.xtream-to-m3u.{key}") or ""
+        )
+        sensitive_values.extend((addon_value, session_value))
+
+        try:
+            control = dialog.getControl(focus_id + offset)
+        except RuntimeError:
+            continue
+        if type(control).__name__ != "ControlEdit":
+            continue
+        try:
+            sensitive_values.append(control.getText())
+        except RuntimeError:
+            continue
+
+    return [value for value in sensitive_values if value]
+
+
+def _format_gui_probe_value(value, sensitive_values):
+    if isinstance(value, str):
+        safe_value = value
+        for secret in sorted(set(sensitive_values), key=len, reverse=True):
+            if secret in safe_value and (len(secret) >= 4 or safe_value == secret):
+                safe_value = safe_value.replace(secret, "<redacted>")
+        return repr(safe_value)
+    return repr(value)
+
+
+def probe_dialog_controls(offsets=None, settings_by_offset=None):
+    """Log safe metadata for controls near focus and return edit text in memory."""
+    if offsets is None:
+        offsets = range(-8, 1)
+    if settings_by_offset is None:
+        settings_by_offset = {}
+
+    window_id = xbmcgui.getCurrentWindowId()
+    dialog_id = xbmcgui.getCurrentWindowDialogId()
+
+    if dialog_id in (0, 10000):
+        raise RuntimeError("No active dialog is available to inspect.")
+
+    try:
+        dialog = xbmcgui.Window(dialog_id)
+        focus_id = dialog.getFocusId()
+        focused_control = dialog.getControl(focus_id)
+    except RuntimeError as e:
+        raise RuntimeError("Could not inspect the active dialog controls.") from e
+
+    controls = {}
+    home_window = xbmcgui.Window(10000)
+    sensitive_values = _gui_probe_sensitive_values(dialog, focus_id, home_window)
+    for offset in offsets:
+        control_id = focus_id + offset
+        try:
+            control = dialog.getControl(control_id)
+        except RuntimeError:
+            continue
+
+        control_type = type(control).__name__
+        info = {"id": control_id, "type": control_type, "text": None}
+        details = f"offset={offset}, id={control_id}, type={control_type}"
+        if control_type == "ControlEdit":
+            try:
+                info["text"] = control.getText()
+            except RuntimeError as e:
+                info["read_error"] = True
+                details += ", edit text unavailable"
+            else:
+                setting_key = settings_by_offset.get(offset)
+                if setting_key:
+                    value = info["text"]
+                    addon_value = ADDON.getSetting(setting_key) or ""
+                    session_value = (
+                        home_window.getProperty(
+                            f"script.iptv.xtream-to-m3u.{setting_key}"
+                        )
+                        or ""
+                    )
+                    details += (
+                        f", candidate={setting_key}, nonempty={bool(value)}, "
+                        f"matches_addon={value == addon_value}, "
+                        f"matches_session={value == session_value}"
+                    )
+                    if setting_key == "xtream_host":
+                        hostname = urlparse(value or "").hostname or ""
+                        suffix = hostname.rsplit(".", 1)[-1] if "." in hostname else ""
+                        details += f", host_suffix={suffix or '(none)'}"
+                else:
+                    details += f", edit_text_available={info['text'] is not None}"
+
+        for method_name in (
+            "getLabel",
+            "getLabel2",
+            "getDescription",
+            "getText",
+            "isSelected",
+        ):
+            getter = getattr(control, method_name, None)
+            if not callable(getter):
+                details += f", {method_name}=<unavailable>"
+                continue
+            try:
+                value = getter()
+            except (AttributeError, RuntimeError) as e:
+                details += f", {method_name}=<{type(e).__name__}>"
+            else:
+                details += (
+                    f", {method_name}="
+                    f"{_format_gui_probe_value(value, sensitive_values)}"
+                )
+
+        controls[offset] = info
+
+    return {
+        "window_id": window_id,
+        "dialog_id": dialog_id,
+        "focus_id": focus_id,
+        "focused_control_type": type(focused_control).__name__,
+        "controls": controls,
+    }
+
+
+def make_request(api_action=None, timeout=10, provider_settings=None):
     # Test provider connection
-    api_url = get_api_url()
+    api_url = get_api_url(provider_settings=provider_settings)
     if not api_url:
         return
 
@@ -148,6 +304,10 @@ def make_request(api_action=None, timeout=10):
             # This helps the thread eventually die if it hangs
             with urllib.request.urlopen(req, timeout=timeout) as response:
                 result[0] = response.read().decode("utf-8", errors="ignore")
+        except urllib.error.HTTPError as e:
+            error[0] = ProviderRequestError(
+                f"IPTV provider returned HTTP {e.code}", status_code=e.code
+            )
         except Exception as e:
             error[0] = e
 
@@ -164,23 +324,33 @@ def make_request(api_action=None, timeout=10):
     return result[0]
 
 
-def get_api_url():
-    host = get_setting("xtream_host").rstrip("/")
-    port = get_setting("xtream_port")
-    user = get_setting("username")
-    password = get_setting("password")
+def get_api_url(provider_settings=None):
+    if provider_settings is None:
+        provider_settings = {
+            key: get_setting(key, prefer="addon") or ""
+            for key in ("xtream_host", "xtream_port", "username", "password")
+        }
+
+    host = (provider_settings["xtream_host"] or "").strip().rstrip("/")
+    log(f"Current Xtream host: {host}")
+    port = (provider_settings["xtream_port"] or "").strip()
+    user = (provider_settings["username"] or "").strip()
+    password = provider_settings["password"] or ""
 
     # Check if the host is a valid URL
-    is_valid_url = re.match(r"^https?://", host)
+    parsed_host = urlparse(host)
+    is_valid_url = (
+        parsed_host.scheme in ("http", "https") and bool(parsed_host.netloc)
+    )
 
     if not host or not user or not password or not is_valid_url:
         log(
-            f"Missing account details for API URL: host: {host}, port: {port}, user: {user}, password: {password}",
+            "Missing or invalid account details for API URL.",
             xbmc.LOGERROR,
         )
         xbmcgui.Dialog().ok(
             "Xtream to M3U",
-            "Missing or invalid IPTV Provider account details.\nPlease complete and save them first.",
+            "Missing or invalid IPTV Provider account details.\nPlease enter valid settings.",
         )
         return None
 
@@ -219,7 +389,7 @@ def check_selected(categories=[], cron=False, silent=False):
                 "Xtream to M3U",
                 "No categories selected.\nPlease select at least one category first.",
             )
-        log("[reset_pvr] no categories selected. Aborting.")
+        log("no categories selected. Aborting.")
         return None
 
     log(f"User selected categories: [{user_categories_ids}]")

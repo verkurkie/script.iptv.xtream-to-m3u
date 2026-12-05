@@ -31,7 +31,7 @@ def system_check():
 
     # IPTV Provicer info
     add_line("IPTV Info", None)
-    log("[system check] checking IPTV Provider...")
+    log("checking IPTV Provider...")
     from .provider_utils import test_provider
 
     data = test_provider(silent=True)
@@ -64,7 +64,7 @@ def system_check():
     )
 
     # Live categories & streams
-    log("[system check] checking live categories & streams...")
+    log("checking live categories & streams...")
     user_profile_path = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
     live_categories_path = os.path.join(user_profile_path, "live_categories.json")
     live_streams_path = os.path.join(user_profile_path, "live_streams.json")
@@ -112,7 +112,7 @@ def system_check():
     else:
         add_line("Streams", "error", "Count: 0")
 
-    log("[system check] checking user selected categories...")
+    log("checking user selected categories...")
 
     # User selected categories
     user_categories_ids = get_setting("user_categories_ids") or None
@@ -131,7 +131,7 @@ def system_check():
 
     # IPTV Simple Client status
     add_line("PVR Info", None)
-    log("[system check] checking PVR status...")
+    log("checking PVR status...")
     try:
         # We use xbmcaddon.Addon just to check if it exists in the system
         # Note: This may fail if it's completely missing
@@ -165,7 +165,7 @@ def system_check():
 
     # Playlist status
     add_line("M3U Info", None)
-    log("[system check] checking playlist status...")
+    log("checking playlist status...")
     m3u_file_path = get_m3u_file_path()
 
     if not m3u_file_path:
@@ -191,7 +191,7 @@ def system_check():
 
     # CRON Job status
     add_line("Auto refresh Info", None)
-    log("[system check] checking CRON job status...")
+    log("checking CRON job status...")
     try:
         # Check if it's enabled via JSON-RPC (and get version)
         rpc_query = {

@@ -52,10 +52,10 @@ def get_job():
 def delete_job():
     job = get_job()
     if job is None:
-        log("[cron_utils] Cron job [xtream-to-m3u-cron] was not found, nothing to delete.")
+        log("Cron job [xtream-to-m3u-cron] was not found, nothing to delete.")
         return
 
-    log("[cron_utils] Deleting cron job [xtream-to-m3u-cron]")
+    log("Deleting cron job [xtream-to-m3u-cron]")
     manager = CronManager()
     manager.deleteJob(job.id)
 
@@ -64,10 +64,10 @@ def add_job(interval=None):
     job = get_job()
     manager = CronManager()
     if job is None:
-        log(f"[cron_utils] Creating new cron job [xtream-to-m3u-cron] with interval: {interval}")
+        log(f"Creating new cron job [xtream-to-m3u-cron] with interval: {interval}")
         job = CronJob()
     else:
-        log(f"[cron_utils] Updating cron job [xtream-to-m3u-cron] to interval: {interval}")
+        log(f"Updating cron job [xtream-to-m3u-cron] to interval: {interval}")
 
     job.name = 'xtream-to-m3u-cron'
     job.command_type = "built-in"
@@ -80,7 +80,7 @@ def add_job(interval=None):
 def manage_job(interval=None):
     # Get the jobs and find the ID for the 'xtream-to-m3u-cron' job
     if interval is None:
-        log("[cron_utils] No interval provided, exiting.")
+        log("No interval provided, exiting.")
         return
 
     if interval == "off":

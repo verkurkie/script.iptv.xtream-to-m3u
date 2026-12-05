@@ -57,9 +57,9 @@ class M3uItem:
                     self.catchup_source = match.group(1)
                 self.name = re.search('" ?,(.*)$', m3u_fields, re.IGNORECASE).group(1)
             except AttributeError as e:
-                log(f"[m3u_utils] m3u file parse AttributeError: {e}", xbmc.LOGERROR)
+                log(f"M3U file parse AttributeError: {e}", xbmc.LOGERROR)
             except Exception as ex:
-                log(f"[m3u_utils] m3u file parse Exception: {ex}", xbmc.LOGERROR)
+                log(f"M3U file parse Exception: {ex}", xbmc.LOGERROR)
 
         if self.tvg_name is None or self.tvg_name == "":
             self.tvg_name = self.name
@@ -82,7 +82,7 @@ def make_playlist(final_ids=None, silent=True, cron=False):
         return False
 
     if final_ids:
-        log(f"[make_playlist] using final_ids: {','.join(map(str, final_ids))}")
+        log(f"using final_ids: {','.join(map(str, final_ids))}")
 
     # Create a set from the comma-separated setting string for accurate matching
     selected_id_set = set(id.strip() for id in user_categories_ids.split(",") if id.strip())
@@ -92,12 +92,12 @@ def make_playlist(final_ids=None, silent=True, cron=False):
     if not live_categories or not live_streams:
         return False
 
-    iptv_host = get_setting("xtream_host")
-    iptv_port = get_setting("xtream_port")
-    username = get_setting("username")
-    password = get_setting("password")
-    exclude_prefixes = get_setting("exclude_prefixes")
-    strip_prefixes = get_setting("strip_prefixes")
+    iptv_host = get_setting("xtream_host", prefer="addon")
+    iptv_port = get_setting("xtream_port", prefer="addon")
+    username = get_setting("username", prefer="addon")
+    password = get_setting("password", prefer="addon")
+    exclude_prefixes = get_setting("exclude_prefixes", prefer="addon")
+    strip_prefixes = get_setting("strip_prefixes", prefer="addon")
 
     category_map = {
         str(c.get("category_id")): c.get("category_name") for c in live_categories
@@ -165,14 +165,14 @@ def make_playlist(final_ids=None, silent=True, cron=False):
             # This is a keeper for the playlist!
             m3u_entries.append(m3u_entry)
 
-    log(f"[make_playlist] total M3U entries added: {len(m3u_entries)}")
+    log(f"total M3U entries added: {len(m3u_entries)}")
 
     # Write the M3U file
     m3u_file_path = get_m3u_file_path()
     write_success = False
 
     if m3u_entries is not None:
-        log(f"[make_playlist] saving new m3u file: {m3u_file_path}")
+        log(f"saving new m3u file: {m3u_file_path}")
         try:
             # Using File() object directly for maximum compatibility
             f = xbmcvfs.File(m3u_file_path, "w")
@@ -210,12 +210,12 @@ def make_playlist(final_ids=None, silent=True, cron=False):
                 f.write(f"{entry.url}\n")
 
             f.close()
-            log(f"[make_playlist] M3U file written to {m3u_file_path}")
+            log(f"M3U file written to {m3u_file_path}")
 
             write_success = True
 
         except Exception as e:
-            log(f"[make_playlist] failed to write M3U file: {str(e)}", xbmc.LOGERROR)
+            log(f"failed to write M3U file: {str(e)}", xbmc.LOGERROR)
             write_success = False
 
     if not silent:

@@ -50,14 +50,14 @@ def check_pvr(check_instance=True):
         return True
     except RuntimeError:
         # Not installed
-        log("[check_pvr] Addon [pvr.iptvsimple] not found. Requesting installation...")
+        log("Addon [pvr.iptvsimple] not found. Requesting installation...")
         # InstallAddon builtin will prompt user to install
         pvr_installed = xbmc.executebuiltin("InstallAddon(pvr.iptvsimple)")
         return pvr_installed
 
 
 def setup_pvr(silent=False):
-    log("[setup_pvr] starting PVR Setup...")
+    log("starting PVR Setup...")
     try:
         if not check_pvr(check_instance=False):
             return
@@ -88,7 +88,7 @@ def setup_pvr(silent=False):
                 pvr_version = "Unknown"
 
         if not is_enabled:
-            log("[setup_pvr] Addon [pvr.iptvsimple] is disabled. Enabling...")
+            log("Addon [pvr.iptvsimple] is disabled. Enabling...")
             rpc_enable = {
                 "jsonrpc": "2.0",
                 "method": "Addons.SetAddonEnabled",
@@ -108,7 +108,7 @@ def setup_pvr(silent=False):
             )
 
     except Exception as e:
-        log(f"[setup_pvr] unexpected error: {str(e)}", xbmc.LOGERROR)
+        log(f"unexpected error: {str(e)}", xbmc.LOGERROR)
 
 
 def create_pvr_instance():
@@ -194,7 +194,7 @@ def create_pvr_instance():
         with xbmcvfs.File(new_path, "w") as f:
             f.write(content)
 
-        log(f"[create_pvr_instance] successfully created: {new_path}")
+        log(f"successfully created: {new_path}")
 
         xbmcgui.Dialog().notification(
             "Xtream to M3U",
@@ -254,7 +254,7 @@ def get_pvr_instances():
 
 def select_pvr_instance(sync=True):
     """Shows a dialog to select which PVR instance to target."""
-    current_instance_id = get_setting("pvr_instance_id")
+    current_instance_id = get_setting("pvr_instance_id", prefer="addon")
     instances = get_pvr_instances()
     if not instances:
         xbmcgui.Dialog().ok(
@@ -297,16 +297,16 @@ def select_pvr_instance(sync=True):
 def sync_to_pvr(cron=False, silent=False):
     """Updates the targeted PVR instance XML with M3U and EPG details."""
     if cron:
-        log("[cron_main] Starting cron job - auto_refresh")
+        log("Starting cron job - auto_refresh")
 
     if not check_pvr():
         return False
 
     try:
-        host = get_setting("xtream_host").rstrip("/")
-        port = get_setting("xtream_port")
-        user = get_setting("username")
-        password = get_setting("password")
+        host = get_setting("xtream_host", prefer="addon").rstrip("/")
+        port = get_setting("xtream_port", prefer="addon")
+        user = get_setting("username", prefer="addon")
+        password = get_setting("password", prefer="addon")
 
         if not user or not password:
             if not cron:
@@ -391,11 +391,11 @@ def sync_to_pvr(cron=False, silent=False):
                 f"Configuration synced successfully to:\n{pvr_instance_name}\n\nPVR reload triggered.",
             )
         else:
-            log("[cron_main] Finished cron job - auto_refresh")
+            log("Finished cron job - auto_refresh")
         return True
 
     except Exception as e:
-        log(f"[sync_to_pvr] unexpected error: {str(e)}", xbmc.LOGERROR)
+        log(f"unexpected error: {str(e)}", xbmc.LOGERROR)
         if not cron:
             xbmcgui.Dialog().ok("Xtream to M3U Error", f"Sync failed:\n{str(e)}")
         return False
@@ -508,7 +508,7 @@ def reset_pvr(pvr_instance_id=None, silent=False, categories=[]):
         )
         return
 
-    log(f"[reset_pvr] resetting PVR (Client ID: {pvr_instance_id}) in {path}...")
+    log(f"resetting PVR (Client ID: {pvr_instance_id}) in {path}...")
 
     try:
         # Use context manager to ensure connection is closed properly
@@ -518,11 +518,11 @@ def reset_pvr(pvr_instance_id=None, silent=False, categories=[]):
             cursor.execute(
                 "DELETE FROM channelgroups WHERE iClientId = ?", (pvr_instance_id,)
             )
-            log(f"[reset_pvr] database Reset: Deleted {cursor.rowcount} groups.")
+            log(f"database Reset: Deleted {cursor.rowcount} groups.")
             conn.commit()
 
     except Exception as e:
-        log(f"[reset_pvr] error during PVR DB group reset: {str(e)}", xbmc.LOGERROR)
+        log(f"error during PVR DB group reset: {str(e)}", xbmc.LOGERROR)
 
     toggle_pvr(silent)
     return True
@@ -531,7 +531,7 @@ def reset_pvr(pvr_instance_id=None, silent=False, categories=[]):
 def toggle_pvr(silent=None):
     # Toggle PVR to force settings reload after DB manipulation
     try:
-        log("[toggle_pvr] toggling Addon [pvr.iptvsimple] to force settings reload...")
+        log("toggling Addon [pvr.iptvsimple] to force settings reload...")
         # Disable
         xbmc.executeJSONRPC(
             json.dumps(

@@ -14,17 +14,17 @@ ADDON = xbmcaddon.Addon()
 
 
 def select_categories(update_pvr=True):
-    log("[select_categories] starting category selection process.")
+    log("starting category selection process.")
     if not check_pvr():
         return
 
     try:
         profile_path = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
         if not xbmcvfs.exists(profile_path):
-            log(f"[select_categories] creating profile directory [{profile_path}]")
+            log(f"creating profile directory [{profile_path}]")
             xbmcvfs.mkdir(profile_path)
 
-        log(f"[select_categories] checking for live categories in [{profile_path}]")
+        log(f"checking for live categories in [{profile_path}]")
         log(
             f"[select_categories] files in [{profile_path}]: {os.listdir(profile_path)}"
         )
@@ -45,7 +45,7 @@ def select_categories(update_pvr=True):
                 categories = json.loads(f.read())
 
         if not categories or not isinstance(categories, list):
-            log("[select_categories] no categories found in live_categories.json")
+            log("no categories found in live_categories.json")
             return
 
         categories.sort(key=lambda x: x.get("category_name", ""))
@@ -56,7 +56,7 @@ def select_categories(update_pvr=True):
             try:
                 with xbmcvfs.File(selected_ids_path, "r") as f:
                     current_selected = json.loads(f.read())
-                log(f"[select_categories] loaded {len(current_selected)} IDs from JSON")
+                log(f"loaded {len(current_selected)} IDs from JSON")
             except Exception as e:
                 log(
                     f"[select_categories] error reading selected_categories.json: {str(e)}"
@@ -100,7 +100,7 @@ def select_categories(update_pvr=True):
 
         # Handle Result
         if selected_indices is None:  # User cancelled
-            log("[select_categories] category selection cancelled by user.")
+            log("category selection cancelled by user.")
             return
 
         # Map indices back to IDs
@@ -114,7 +114,7 @@ def select_categories(update_pvr=True):
                 "Xtream to M3U",
                 "Requirement: You must select at least one category! Changes were not saved.",
             )
-            log("[select_categories] empty selection blocked.")
+            log("empty selection blocked.")
             return
 
         # 4. Save Results
@@ -123,7 +123,7 @@ def select_categories(update_pvr=True):
             with xbmcvfs.File(selected_ids_path, "w") as f:
                 f.write(json.dumps(final_ids))
 
-            log(f"[select_categories] successfully saved {len(final_ids)} IDs to JSON")
+            log(f"successfully saved {len(final_ids)} IDs to JSON")
 
         except Exception as e:
             log(
@@ -158,7 +158,7 @@ def select_categories(update_pvr=True):
         return final_ids, True  # Return success tuple matching old signature
 
     except Exception as e:
-        log(f"[select_categories] unexpected error: {str(e)}", xbmc.LOGERROR)
+        log(f"unexpected error: {str(e)}", xbmc.LOGERROR)
         xbmcgui.Dialog().ok(
             "Xtream to M3U Error", f"An unexpected error occurred:\n{str(e)}"
         )
