@@ -120,6 +120,7 @@ The "Actions" tab is where you can find the add-on status and perform actions th
 ## Test it
 
 Once you have gone through configuring the add-on, make sure you always click on OK!
+The **Test Provider** action uses the values currently shown in the settings when Kodi exposes them. If it cannot read them, it tests the last saved values instead, so save the settings with **OK** and reopen them before testing newly entered credentials.
 Then, head over to the "TV" section of Kodi and check if your groups/channels are there.
 
 🎉 Happy Kodi-ing!

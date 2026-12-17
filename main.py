@@ -46,9 +46,9 @@ def select_pvr_instance_action():
 
 
 def main():
-    log(f"{"="*80}")
+    log("=" * 80)
     log(f"XTREAM-TO-M3U - SCRIPT STARTED - args: [{str(sys.argv)}]")
-    log(f"{"="*80}")
+    log("=" * 80)
 
     # Parse arguments into a dictionary
     # Supports "RunScript(script.id, action=name, param=value)"

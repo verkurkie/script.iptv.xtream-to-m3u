@@ -146,45 +146,6 @@ def set_setting(key, value, addon=True):
         ADDON.setSetting(id=key, value=string_value)
 
 
-def _gui_probe_sensitive_values(dialog, focus_id, home_window):
-    sensitive_values = []
-    setting_offsets = {
-        "xtream_host": -5,
-        "username": -3,
-        "password": -2,
-    }
-
-    for key, offset in setting_offsets.items():
-        addon_value = ADDON.getSetting(key) or ""
-        session_value = (
-            home_window.getProperty(f"script.iptv.xtream-to-m3u.{key}") or ""
-        )
-        sensitive_values.extend((addon_value, session_value))
-
-        try:
-            control = dialog.getControl(focus_id + offset)
-        except RuntimeError:
-            continue
-        if type(control).__name__ != "ControlEdit":
-            continue
-        try:
-            sensitive_values.append(control.getText())
-        except RuntimeError:
-            continue
-
-    return [value for value in sensitive_values if value]
-
-
-def _format_gui_probe_value(value, sensitive_values):
-    if isinstance(value, str):
-        safe_value = value
-        for secret in sorted(set(sensitive_values), key=len, reverse=True):
-            if secret in safe_value and (len(secret) >= 4 or safe_value == secret):
-                safe_value = safe_value.replace(secret, "<redacted>")
-        return repr(safe_value)
-    return repr(value)
-
-
 def probe_dialog_controls(offsets=None, settings_by_offset=None):
     """Log safe metadata for controls near focus and return edit text in memory."""
     if offsets is None:
@@ -194,6 +155,9 @@ def probe_dialog_controls(offsets=None, settings_by_offset=None):
 
     window_id = xbmcgui.getCurrentWindowId()
     dialog_id = xbmcgui.getCurrentWindowDialogId()
+    log(
+        f"[probe_dialog_controls] window_id={window_id}, dialog_id={dialog_id}"
+    )
 
     if dialog_id in (0, 10000):
         raise RuntimeError("No active dialog is available to inspect.")
@@ -203,16 +167,27 @@ def probe_dialog_controls(offsets=None, settings_by_offset=None):
         focus_id = dialog.getFocusId()
         focused_control = dialog.getControl(focus_id)
     except RuntimeError as e:
-        raise RuntimeError("Could not inspect the active dialog controls.") from e
+        raise RuntimeError(
+            "Could not inspect the active dialog controls "
+            f"({type(e).__name__})."
+        ) from e
+
+    log(
+        "[probe_dialog_controls] "
+        f"focus_id={focus_id}, focused_control_type={type(focused_control).__name__}"
+    )
 
     controls = {}
     home_window = xbmcgui.Window(10000)
-    sensitive_values = _gui_probe_sensitive_values(dialog, focus_id, home_window)
     for offset in offsets:
         control_id = focus_id + offset
         try:
             control = dialog.getControl(control_id)
         except RuntimeError:
+            log(
+                f"[probe_dialog_controls] offset={offset}, "
+                f"id={control_id}, type=unavailable"
+            )
             continue
 
         control_type = type(control).__name__
@@ -229,46 +204,19 @@ def probe_dialog_controls(offsets=None, settings_by_offset=None):
                 if setting_key:
                     value = info["text"]
                     addon_value = ADDON.getSetting(setting_key) or ""
-                    session_value = (
-                        home_window.getProperty(
-                            f"script.iptv.xtream-to-m3u.{setting_key}"
-                        )
-                        or ""
-                    )
+                    session_value = home_window.getProperty(
+                        f"script.iptv.xtream-to-m3u.{setting_key}"
+                    ) or ""
                     details += (
                         f", candidate={setting_key}, nonempty={bool(value)}, "
                         f"matches_addon={value == addon_value}, "
                         f"matches_session={value == session_value}"
                     )
-                    if setting_key == "xtream_host":
-                        hostname = urlparse(value or "").hostname or ""
-                        suffix = hostname.rsplit(".", 1)[-1] if "." in hostname else ""
-                        details += f", host_suffix={suffix or '(none)'}"
                 else:
                     details += f", edit_text_available={info['text'] is not None}"
 
-        for method_name in (
-            "getLabel",
-            "getLabel2",
-            "getDescription",
-            "getText",
-            "isSelected",
-        ):
-            getter = getattr(control, method_name, None)
-            if not callable(getter):
-                details += f", {method_name}=<unavailable>"
-                continue
-            try:
-                value = getter()
-            except (AttributeError, RuntimeError) as e:
-                details += f", {method_name}=<{type(e).__name__}>"
-            else:
-                details += (
-                    f", {method_name}="
-                    f"{_format_gui_probe_value(value, sensitive_values)}"
-                )
-
         controls[offset] = info
+        log(f"[probe_dialog_controls] {details}")
 
     return {
         "window_id": window_id,

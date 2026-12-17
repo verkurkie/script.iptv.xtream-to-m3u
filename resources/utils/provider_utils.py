@@ -19,10 +19,10 @@ ADDON = xbmcaddon.Addon()
 
 def _read_settings_dialog_provider_values():
     settings_by_offset = {
-        -5: "xtream_host",
-        -4: "xtream_port",
-        -3: "username",
-        -2: "password",
+        -4: "xtream_host",
+        -3: "xtream_port",
+        -2: "username",
+        -1: "password",
     }
     probe = probe_dialog_controls(
         offsets=range(-8, 1),
@@ -49,21 +49,13 @@ def test_provider(silent=False, use_settings_dialog=False):
     if use_settings_dialog:
         try:
             provider_settings = _read_settings_dialog_provider_values()
-        except RuntimeError as e:
-            log(f"[test_provider] could not read pending settings: {e}", xbmc.LOGERROR)
-            message = (
-                "Could not read the current provider settings from the open settings "
-                "screen. No request was sent."
+        except Exception as e:
+            reason = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+            log(
+                "[test_provider] could not read pending settings from the settings "
+                f"screen ({reason}); falling back to saved addon settings",
+                xbmc.LOGWARNING,
             )
-            if not silent:
-                xbmcgui.Dialog().ok("IPTV Provider Test failed!", message)
-            return {
-                "status": "error",
-                "expiry": "0",
-                "error_type": "configuration",
-                "message": message,
-                "user_info": {},
-            }
 
     if not silent:
         xbmcgui.Dialog().notification(

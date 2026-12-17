@@ -11,6 +11,7 @@
 import xbmc
 import xbmcgui
 import xbmcaddon
+from typing import List
 # Check to see if the debugger is installed as an optional dependency.
 try:
     import web_pdb
@@ -31,7 +32,7 @@ class settingsMapType:
         self.ctrlType=ctrlType
         self.sCheck=sCheck
 
-SettingsMap: list[settingsMapType] = [
+SettingsMap: List[settingsMapType] = [
     settingsMapType(name="TopControlMarker",offset=0,ctrlType="label2",sCheck="TopControlSanityCheck")
     ]
 
@@ -100,19 +101,18 @@ def displayErrorMessage(errorCode,settingName="",dispType=1):
     # or displays a dialog box to the user on-screen, or both.
     # Designed to be called either internally or by the parent.
     # dispType: 1=Log only, 2=display only, 3=both log and display error code message.
-    match errorCode:
-        case "ERR_NOANCHOR":
-            msg= f"Anchor marker can not be located. Unable to determine settings value."
-        case "ERR_SETTINGNOTFOUND":
-            msg= f"Setting \"{settingName}\" can not be located wihtin the SettingsMap.\nCheck the SettingsMap definition in the source code."
-        case "ERR_GETCONTROL":
-            msg= f"Unable to query getControl for setting \"{settingName}\" .\nCheck the SettingsMap definition in the source code."
-        case "ERR_SETTINGFAILEDSANITY":
-            msg= f"Setting \"{settingName}\" failed the sanity check wihtin the SettingsMap.\nCheck the SettingsMap definition in the source code."
-        case "ERR_UNKNOWNCTRLTYPE":
-            msg= f"The control type defined in the SettingsMap for setting \"{settingName}\" is unknown.\nCheck the SettingsMap definition in the source code."
-        case _:
-            msg=f"Unknown error code passed to displayErrorMessage. Code={errorCode}."
+    if errorCode == "ERR_NOANCHOR":
+        msg= f"Anchor marker can not be located. Unable to determine settings value."
+    elif errorCode == "ERR_SETTINGNOTFOUND":
+        msg= f"Setting \"{settingName}\" can not be located wihtin the SettingsMap.\nCheck the SettingsMap definition in the source code."
+    elif errorCode == "ERR_GETCONTROL":
+        msg= f"Unable to query getControl for setting \"{settingName}\" .\nCheck the SettingsMap definition in the source code."
+    elif errorCode == "ERR_SETTINGFAILEDSANITY":
+        msg= f"Setting \"{settingName}\" failed the sanity check wihtin the SettingsMap.\nCheck the SettingsMap definition in the source code."
+    elif errorCode == "ERR_UNKNOWNCTRLTYPE":
+        msg= f"The control type defined in the SettingsMap for setting \"{settingName}\" is unknown.\nCheck the SettingsMap definition in the source code."
+    else:
+        msg=f"Unknown error code passed to displayErrorMessage. Code={errorCode}."
     if (dispType==1) or (dispType==3):
         # Log to Kodi log file.
         xbmc.log(msg,xbmc.LOGINFO)
@@ -146,43 +146,42 @@ def getSetting(settingName):
     tValid=True
     tErrorCode=""
     retVal=""
-    match curSettingMap.ctrlType:
-        case "bool":
-            # no sanity check, .isSelected() returns the state.
-            try:
-                retVal=dlgWindow.getControl(ControlAnchor+curSettingMap.offset).isSelected()
-            except:
-                tValid=False
-                tErrorCode="ERR_GETCONTROL"
-        case "text":
-            # no sanity check, .getText() hopefully returns the value.
-            try:
-                retVal=dlgWindow.getControl(ControlAnchor+curSettingMap.offset).getText()
-            except:
-                tValid=False
-                tErrorCode="ERR_GETCONTROL"
-        case "label2":
-            # sanity check, .getLabel2() hopefully returns the value.
-            try:
-                if not dlgWindow.getControl(ControlAnchor+curSettingMap.offset).getLabel()==curSettingMap.sCheck:
-                    tValid=False
-                    tErrorCode="ERR_SETTINGFAILEDSANITY"
-            except:
-                tValid=False
-                tErrorCode="ERR_GETCONTROL"
-            # Did the sanity check pass?
-            if tValid:
-                try:
-                    retVal=dlgWindow.getControl(ControlAnchor+curSettingMap.offset).getLabel2()
-                except:
-                    tValid=False
-                    tErrorCode="ERR_GETCONTROL"
-        case _:
-            # This is the fall-through for a non-matching ctrlType
+    if curSettingMap.ctrlType == "bool":
+        # no sanity check, .isSelected() returns the state.
+        try:
+            retVal=dlgWindow.getControl(ControlAnchor+curSettingMap.offset).isSelected()
+        except:
             tValid=False
-            tErrorCode="ERR_UNKNOWNCTRLTYPE"
-            msg= f"Unknown SettingsMap.ctrlType value={curSettingMap.ctrlType}for setting \"{settingName}\". Check the SettingsMap definition in the source code."
-            xbmc.log(msg,xbmc.LOGERROR)
+            tErrorCode="ERR_GETCONTROL"
+    elif curSettingMap.ctrlType == "text":
+        # no sanity check, .getText() hopefully returns the value.
+        try:
+            retVal=dlgWindow.getControl(ControlAnchor+curSettingMap.offset).getText()
+        except:
+            tValid=False
+            tErrorCode="ERR_GETCONTROL"
+    elif curSettingMap.ctrlType == "label2":
+        # sanity check, .getLabel2() hopefully returns the value.
+        try:
+            if not dlgWindow.getControl(ControlAnchor+curSettingMap.offset).getLabel()==curSettingMap.sCheck:
+                tValid=False
+                tErrorCode="ERR_SETTINGFAILEDSANITY"
+        except:
+            tValid=False
+            tErrorCode="ERR_GETCONTROL"
+        # Did the sanity check pass?
+        if tValid:
+            try:
+                retVal=dlgWindow.getControl(ControlAnchor+curSettingMap.offset).getLabel2()
+            except:
+                tValid=False
+                tErrorCode="ERR_GETCONTROL"
+    else:
+        # This is the fall-through for a non-matching ctrlType
+        tValid=False
+        tErrorCode="ERR_UNKNOWNCTRLTYPE"
+        msg= f"Unknown SettingsMap.ctrlType value={curSettingMap.ctrlType}for setting \"{settingName}\". Check the SettingsMap definition in the source code."
+        xbmc.log(msg,xbmc.LOGERROR)
 
     # Send the return code and the data back to the caller.
     return tErrorCode, retVal
